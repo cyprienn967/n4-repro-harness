@@ -25,6 +25,30 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(saved['model'], [])
             self.assertFalse((path / 'solver.stdout').exists())
             self.assertNotIn('solver.stdout', saved['artifact_sha256'])
+            self.assertFalse((path / 'instance.cnf').exists())
+            self.assertNotIn('instance.cnf', saved['artifact_sha256'])
+            self.assertRegex(saved['cnf_sha256'], r'^[0-9a-f]{64}$')
+
+    def test_proof_run_removes_working_cnf(self):
+        mock_solver = (
+            'import sys; from pathlib import Path; '
+            'cnf, proof = map(Path, sys.argv[1:]); '
+            'assert cnf.is_file() and cnf.parent != proof.parent; '
+            'proof.write_text("mock proof"); '
+            'print("s UNSATISFIABLE"); raise SystemExit(20)'
+        )
+        task = dict(n=2, hex='8', k=0, backend='external',
+                    solver_argv=[sys.executable, '-c', mock_solver, '{cnf}', '{proof}'])
+        with tempfile.TemporaryDirectory() as out:
+            result = run_task(task, out)
+            path = Path(result['directory'])
+            self.assertEqual(result['status'], 'UNSAT')
+            self.assertTrue(result['proof_available'])
+            self.assertIn('proof.drat', result['artifact_sha256'])
+            self.assertNotIn('instance.cnf', result['artifact_sha256'])
+            self.assertFalse((path / 'instance.cnf').exists())
+            self.assertFalse(Path(result['solver_argv'][-2]).exists())
+            self.assertEqual(run_task(task, out, resume=True)['timestamp_utc'], result['timestamp_utc'])
 
     def test_plot_keeps_budgets_paired_and_excludes_incomplete_results(self):
         def run(label, f, k, status, seconds):

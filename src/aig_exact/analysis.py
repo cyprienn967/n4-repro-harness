@@ -16,9 +16,13 @@ def load_results(*roots):
         check = path.parent / 'proof-check.json'
         if check.exists():
             checked = json.loads(check.read_text())
+            cnf = path.parent / 'instance.cnf'
+            cnf_sha256 = digest(cnf) if cnf.exists() else row.get('cnf_sha256')
+            proof = path.parent / 'proof.drat'
             row['proof_verified'] = (checked.get('status') == 'VERIFIED' and
-                                     checked.get('cnf_sha256') == digest(path.parent / 'instance.cnf') and
-                                     checked.get('proof_sha256') == digest(path.parent / 'proof.drat'))
+                                     cnf_sha256 is not None and
+                                     checked.get('cnf_sha256') == cnf_sha256 and
+                                     proof.is_file() and checked.get('proof_sha256') == digest(proof))
             row['proof_check_seconds'] = checked.get('wall_seconds')
         yield row
 

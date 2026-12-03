@@ -10,6 +10,7 @@ import time
 from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from . import __version__
 from .boolean import hex_tt
 from .encode import Instance, Options
@@ -101,6 +102,7 @@ def run_task(task, root, resume=False, *, progress=False):
         descriptor = lock.open('x')
     except FileExistsError:
         raise RuntimeError(f'Task already running or stale lock: {lock}') from None
+    proof = directory / 'proof.drat'
     try:
         descriptor.close()
         result_path = directory / 'result.json'
@@ -129,20 +131,28 @@ def run_task(task, root, resume=False, *, progress=False):
         started = time.perf_counter()
         instance = Instance(n, f, k, options)
         encode_seconds = time.perf_counter() - started
-        (directory / 'instance.cnf').write_text(instance.cnf.dimacs())
-        dump(directory / 'variables.json', instance.cnf.names)
+        dimacs = instance.cnf.dimacs().encode()
+        cnf_sha256 = hashlib.sha256(dimacs).hexdigest()
+        variables = directory / 'variables.json'
+        dump(variables, instance.cnf.names)
         result = dict(run_id=run_id, task=task, provenance=prov, directory=str(directory.resolve()),
-                      encode_wall_seconds=encode_seconds, instance=instance.metadata(),
+                      encode_wall_seconds=encode_seconds, instance=instance.metadata(), cnf_sha256=cnf_sha256,
                       timestamp_utc=__import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat())
         if expected_status is not None:
             result['expected_status'] = expected_status
         custom_solver = backend == 'external' or task.get('solver_argv') is not None
         try:
-            # Custom solvers can read the metadata beside the CNF during execution.
-            if custom_solver:
-                dump(directory / 'task.json', task)
-                dump(directory / 'instance.json', result['instance'])
-            solved = solver.external(command, directory, timeout)
+            with TemporaryDirectory(prefix='aig-exact-') as temporary:
+                working = Path(temporary)
+                cnf = working / 'instance.cnf'
+                cnf.write_bytes(dimacs)
+                del dimacs
+                # Custom solvers can read metadata beside the CNF during execution.
+                if custom_solver:
+                    dump(working / 'task.json', task)
+                    dump(working / 'instance.json', result['instance'])
+                    (working / variables.name).symlink_to(variables.resolve())
+                solved = solver.external(command, directory, timeout, cnf_path=cnf)
             result.update(solved)
             if result['status'] == 'SAT':
                 witness = instance.decode(result['model'])
@@ -158,17 +168,10 @@ def run_task(task, root, resume=False, *, progress=False):
                 raise ValueError(f'Expected {expected_status} at k={k} from minimum {minimum}, got {status}')
         except Exception as exc:
             result.update(status='ERROR', error=f'{type(exc).__name__}: {exc}')
-        finally:
-            if custom_solver:
-                for name in ('task.json', 'instance.json'):
-                    (directory / name).unlink(missing_ok=True)
-                    (directory / f'{name}.tmp').unlink(missing_ok=True)
-        proof = directory / 'proof.drat'
         result['proof_available'] = proof.exists()
-        result['proof_bytes'] = proof.stat().st_size if proof.exists() else None
+        result['proof_bytes'] = proof.stat().st_size if result['proof_available'] else None
         result['proof_verified'] = False
-        files = ['instance.cnf', 'variables.json',
-                 'solver.stderr', 'witness.json', 'proof.drat']
+        files = ['variables.json', 'solver.stderr', 'witness.json', 'proof.drat']
         result['artifact_sha256'] = {name: digest(directory / name) for name in files if (directory / name).exists()}
         dump(result_path, result)
         return result

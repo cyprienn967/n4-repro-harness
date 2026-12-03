@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import math
 from collections import deque
@@ -9,6 +10,7 @@ from functools import partial
 from itertools import islice
 from multiprocessing import get_context
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from . import boolean, circuit, solver, analysis
 from .encode import Instance, Options
 from .experiment import dump, digest, run_task, minimum_step
@@ -421,8 +423,25 @@ def dispatch(a):
         row = json.loads(result_path.read_text())
         if row['status'] != 'UNSAT':
             raise ValueError('Proof checking requires an UNSAT result')
-        result = solver.check_proof(a.directory, a.checker, a.timeout, a.lrat)
-        result.update(cnf_sha256=digest(a.directory / 'instance.cnf'), proof_sha256=digest(a.directory / 'proof.drat'))
+        proof = a.directory / 'proof.drat'
+        if not proof.exists():
+            raise ValueError('No proof.drat in this run')
+        cnf = a.directory / 'instance.cnf'
+        if cnf.exists():
+            cnf_sha256 = digest(cnf)
+            result = solver.check_proof(a.directory, a.checker, a.timeout, a.lrat)
+        else:
+            task = row['task']
+            instance = Instance(task['n'], int(task['hex'], 16), task['k'], Options(**task.get('options', {})))
+            dimacs = instance.cnf.dimacs().encode()
+            cnf_sha256 = hashlib.sha256(dimacs).hexdigest()
+            if cnf_sha256 != row.get('cnf_sha256'):
+                raise ValueError('Recreated CNF does not match the saved SHA-256. Use the original encoder and task settings.')
+            with TemporaryDirectory() as tmp:
+                cnf = Path(tmp) / 'instance.cnf'
+                cnf.write_bytes(dimacs)
+                result = solver.check_proof(a.directory, a.checker, a.timeout, a.lrat, cnf_path=cnf)
+        result.update(cnf_sha256=cnf_sha256, proof_sha256=digest(proof))
         dump(a.directory / 'proof-check.json', result)
         print(json.dumps(result, indent=2))
         if result['status'] != 'VERIFIED':

@@ -90,10 +90,11 @@ def parse_stats(text):
     return result
 
 
-def external(argv, directory, timeout):
+def external(argv, directory, timeout, *, cnf_path=None):
     """argv is a JSON array; placeholders are substituted per argument, no shell."""
     directory = Path(directory).resolve()
-    cnf, proof = directory / 'instance.cnf', directory / 'proof.drat'
+    cnf = directory / 'instance.cnf' if cnf_path is None else Path(cnf_path).resolve()
+    proof = directory / 'proof.drat'
     command = [s.replace('{cnf}', str(cnf)).replace('{proof}', str(proof)) for s in argv]
     if not any('{cnf}' in s for s in argv):
         raise ValueError('External solver argv must contain {cnf}')
@@ -124,12 +125,13 @@ def external(argv, directory, timeout):
                 solver_argv=command, returncode=process.returncode, **parse_stats(text + '\n' + errors))
 
 
-def check_proof(directory, checker, timeout=None, lrat=False):
+def check_proof(directory, checker, timeout=None, lrat=False, *, cnf_path=None):
     directory = Path(directory).resolve()
     proof = directory / 'proof.drat'
     if not proof.exists():
         raise ValueError('No proof.drat in this run')
-    cmd = [checker, str(directory / 'instance.cnf'), str(proof)]
+    cnf = directory / 'instance.cnf' if cnf_path is None else Path(cnf_path).resolve()
+    cmd = [checker, str(cnf), str(proof)]
     if lrat:
         cmd += ['-L', str(directory / 'proof.lrat')]
     started = time.perf_counter()

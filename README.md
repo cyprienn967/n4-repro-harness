@@ -324,7 +324,9 @@ aig-exact check-proof results/certificates/RUN_ID --checker drat-trim --lrat
 ```
 
 A successful check requires an UNSAT result, a zero checker exit code, and its
-explicit `s VERIFIED` verdict. `proof-check.json` binds the verdict to the CNF
+explicit `s VERIFIED` verdict. For runs with a saved CNF hash, the harness can
+recreate the CNF from the saved task, verify its hash, and remove the temporary
+copy after checking. `proof-check.json` binds the verdict to the CNF
 and proof hashes. LRAT export alone is not a formally verified proof check;
 this repository does not integrate cake_lpr.
 
@@ -467,7 +469,6 @@ Every run has its own directory:
 
 ```text
 results/<campaign>/<RUN_ID>/
-  instance.cnf        exact DIMACS sent to the solver
   variables.json      SAT variable names, indexed from 1 (list offset + 1)
   solver.stderr       external solver diagnostics, when applicable
   witness.json        compact independently verified SAT circuit
@@ -477,8 +478,10 @@ results/<campaign>/<RUN_ID>/
 ```
 
 `result.json` includes the task configuration, instance metadata, and signed SAT
-assignment in `model`. Custom solver commands can read `task.json` and
-`instance.json` while they run.
+assignment in `model`. It also records the SHA-256 hash of the DIMACS input.
+The harness writes the working CNF in a temporary directory outside the run
+output and removes it after each solve. Custom solver commands can read
+`task.json` and `instance.json` alongside the temporary CNF while they run.
 
 Recorded: encoding time, solver time, CNF variables/clauses/literals and length
 histogram, solver counters when available, proof bytes, source hash, git commit,
