@@ -73,18 +73,6 @@ def compact(circuit):
     return result
 
 
-def aag(circuit):
-    if circuit.get('model', 'aig') != 'aig':
-        raise ValueError('AAG export requires an AIG witness; paper operators are stored in witness.json')
-    c = compact(circuit)
-    n, gates = c['n'], c['gates']
-    lines = [f'aag {n + len(gates)} {n} 0 1 {len(gates)}']
-    lines += [str(2 * i) for i in range(1, n + 1)]
-    lines += [str(c['output'])]
-    lines += [f'{2 * (n + i + 1)} {max(pair)} {min(pair)}' for i, pair in enumerate(gates)]
-    return '\n'.join(lines) + '\n'
-
-
 def restricted(circuit, variable, value):
     """Constant propagation, identities, complements and structural hashing only.
 

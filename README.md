@@ -97,8 +97,8 @@ cadical --version
 ```
 
 Solver commands require **CaDiCaL 3 or newer** on PATH. Each call sends the
-written DIMACS file to the CaDiCaL executable, parses stdout, saves `solver.stderr`,
-and records the version, arguments and binary hash. The
+written DIMACS file to the CaDiCaL executable, parses stdout, saves nonempty
+`solver.stderr`, and records the version, arguments and binary hash. The
 `plot` extra installs Matplotlib. Add `analysis` for Parquet and NetworkX
 support (`python -m pip install -e '.[plot,analysis]'`). Regenerate old PySAT
 manifests using the updated config files.
@@ -471,7 +471,6 @@ results/<campaign>/<RUN_ID>/
   variables.json      SAT variable names, indexed from 1 (list offset + 1)
   solver.stderr       external solver diagnostics, when applicable
   witness.json        compact independently verified SAT circuit
-  witness.aag         ASCII AIGER representation (AIG model only)
   proof.drat          external proof, when requested (may be binary DRAT)
   proof-check.json    independent checker verdict and hashes, after check-proof
   result.json         statistics, status, hashes and provenance
@@ -586,8 +585,7 @@ Witness JSON:
 
 Source 0 is constant false, sources 1..n are inputs, subsequent sources are
 AND gates in topological order. Literal `2*s` reads source s; `2*s+1` complements
-it. The example is XOR with three AND nodes. ASCII AIGER `.aag` files can be
-read by standard AIG tools; binary `.aig` export is not implemented.
+it. The example is XOR with three AND nodes.
 
 ## 9. Independent tools and references
 

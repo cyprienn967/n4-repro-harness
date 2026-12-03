@@ -1,5 +1,5 @@
 import unittest
-from aig_exact.circuit import simulate, compact, restricted, aag, analyze
+from aig_exact.circuit import simulate, compact, restricted, analyze
 
 
 # XOR: ~(x & y) & ~(~x & ~y)
@@ -11,7 +11,6 @@ class CircuitTests(unittest.TestCase):
         self.assertEqual(simulate(XOR), 0x6)
         self.assertEqual(analyze(XOR)['depth'], 2)
         self.assertEqual(len(compact(XOR)['gates']), 3)
-        self.assertTrue(aag(XOR).startswith('aag 5 2 0 1 3\n'))
 
     def test_dead_gate(self):
         c = dict(n=2, gates=[[2, 4]], output=2)

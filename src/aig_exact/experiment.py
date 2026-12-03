@@ -16,6 +16,9 @@ from .encode import Instance, Options
 from . import circuit, solver
 
 
+EMPTY_FILE_SHA256 = hashlib.sha256(b'').hexdigest()
+
+
 def dump(path, value):
     path = Path(path)
     temporary = path.with_suffix(path.suffix + '.tmp')
@@ -103,11 +106,17 @@ def run_task(task, root, resume=False, *, progress=False):
         result_path = directory / 'result.json'
         if resume and result_path.exists():
             previous = json.loads(result_path.read_text())
-            # Older records can list the separate model and raw stdout artifacts.
+            hashes = previous.get('artifact_sha256', {})
+            # Skip redundant legacy exports and empty diagnostics.
+            optional = {'model.json', 'solver.stdout'}
+            if 'witness.json' in hashes:
+                optional.add('witness.aag')
+            if hashes.get('solver.stderr') == EMPTY_FILE_SHA256:
+                optional.add('solver.stderr')
             if previous['status'] in ('SAT', 'UNSAT') and all(
                 (directory / name).exists() and digest(directory / name) == sha
-                for name, sha in previous.get('artifact_sha256', {}).items()
-                if name not in ('model.json', 'solver.stdout')
+                for name, sha in hashes.items()
+                if name not in optional
             ):
                 return previous
         elif result_path.exists():
@@ -141,8 +150,6 @@ def run_task(task, root, resume=False, *, progress=False):
                     raise ValueError('Independent simulation rejected SAT witness')
                 witness = circuit.compact(witness)
                 dump(directory / 'witness.json', witness)
-                if witness.get('model', 'aig') == 'aig':
-                    (directory / 'witness.aag').write_text(circuit.aag(witness))
                 result['witness_verified'] = True
                 result['circuit'] = circuit.analyze(witness)
             status = result['status']
@@ -161,7 +168,7 @@ def run_task(task, root, resume=False, *, progress=False):
         result['proof_bytes'] = proof.stat().st_size if proof.exists() else None
         result['proof_verified'] = False
         files = ['instance.cnf', 'variables.json',
-                 'solver.stderr', 'witness.json', 'witness.aag', 'proof.drat']
+                 'solver.stderr', 'witness.json', 'proof.drat']
         result['artifact_sha256'] = {name: digest(directory / name) for name in files if (directory / name).exists()}
         dump(result_path, result)
         return result
