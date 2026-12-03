@@ -112,7 +112,7 @@ def external(argv, directory, timeout):
                 pass
             stdout, stderr = process.communicate()
     wall = time.perf_counter() - started
-    (directory / 'solver.stdout').write_bytes(stdout)
+    # (directory / 'solver.stdout').write_bytes(stdout)
     (directory / 'solver.stderr').write_bytes(stderr)
     text, errors = stdout.decode(errors='replace'), stderr.decode(errors='replace')
     if timed_out:

@@ -97,8 +97,8 @@ cadical --version
 ```
 
 Solver commands require **CaDiCaL 3 or newer** on PATH. Each call sends the
-written DIMACS file to the CaDiCaL executable, saves `solver.stdout` and
-`solver.stderr`, and records the version, arguments and binary hash. The
+written DIMACS file to the CaDiCaL executable, parses stdout, saves `solver.stderr`,
+and records the version, arguments and binary hash. The
 `plot` extra installs Matplotlib. Add `analysis` for Parquet and NetworkX
 support (`python -m pip install -e '.[plot,analysis]'`). Regenerate old PySAT
 manifests using the updated config files.
@@ -467,12 +467,8 @@ Every run has its own directory:
 
 ```text
 results/<campaign>/<RUN_ID>/
-  task.json           requested function/budget/configuration
   instance.cnf        exact DIMACS sent to the solver
-  instance.json       query contract and CNF statistics
   variables.json      SAT variable names, indexed from 1 (list offset + 1)
-  model.json          signed SAT model (empty for UNSAT)
-  solver.stdout       raw solver output
   solver.stderr       external solver diagnostics, when applicable
   witness.json        compact independently verified SAT circuit
   witness.aag         ASCII AIGER representation (AIG model only)
@@ -481,13 +477,16 @@ results/<campaign>/<RUN_ID>/
   result.json         statistics, status, hashes and provenance
 ```
 
+`result.json` includes the task configuration, instance metadata, and signed SAT
+assignment in `model`. Custom solver commands can read `task.json` and
+`instance.json` while they run.
+
 Recorded: encoding time, solver time, CNF variables/clauses/literals and length
 histogram, solver counters when available, proof bytes, source hash, git commit,
 Python/platform, solver identity, witness depth/fanouts/complemented edges and
 restriction gate losses. Solver wall time includes process startup and reading
 the CNF. External counters and memory/CPU fields
 are best-effort parsers; absent metrics are null/missing, never invented zeros.
-External raw logs are authoritative; parsers may need adapting to your version.
 
 `aggregate` produces `runs.csv`, raw `runs.jsonl`, and `summary.json`. Summaries
 separate SAT/UNSAT/unknown/error/timeout, show geometric mean, median, p95, maximum,

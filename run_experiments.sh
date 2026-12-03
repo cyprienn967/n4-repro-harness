@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run from the repository root
+# Automatically run from the repository root
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+# Use local CaDiCaL
+export PATH="$PWD/cadical/build:$PATH"
+cadical --version
 
 # Create and activate virtual environment
 python3 -m venv .venv
@@ -11,6 +16,7 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e '.[analysis]'
 
+
 # Create directories
 mkdir -p data results
 
@@ -18,40 +24,45 @@ mkdir -p data results
 aig-exact npn -n 3 --out data/npn3.txt
 cat data/npn3.txt
 
-# Reproduce minimum gate counts (find minimum gate count C(f) for each NPN class) using SSV encoding
+# Reproduce minimum gate counts using paper-aig SSV.
+# Find C(f) for each of the 14 NPN classes.
+# Search k = 0, 1, ..., 10 (inclusive).
 aig-exact reproduce -n 3 \
   --functions data/npn3.txt \
-  --max-gates 10 \
+  --model paper-aig \
   --encoding ssv \
+  --max-gates 10 \
   --workers 4 \
-  --out results/reproduction3 \
+  --timeout 300 \
+  --out results/reproduction3_paper_aig \
   --resume
 
-# Generate experiment manifest (generate a list of SAT experiments to run) for each NPN class, for each encoding
-# Purpose: compare SSV, MSV, DITT, and different symmetry-breaking configurations on the same synthesis problems
-# Use the known minima to generate SAT instances at
-# k = C(f)-1 (UNSAT) and k = C(f) (SAT).
-# Include all encoding and pruning configurations.
+# Generate experiment manifest.
+# Compare paper-aig SSV, MSV, DITT and all NARCOS
+# symmetry-breaking combinations.
+# Use k = C(f)-1 (UNSAT) and k = C(f) (SAT).
 aig-exact manifest \
-  --minima results/reproduction3/minima.json \
-  --config configs/encodings.json \
-  --out data/benchmark_manifest_n3.jsonl
+  --minima results/reproduction3_paper_aig/minima.json \
+  --config configs/paper-encodings.json \
+  --out data/benchmark_manifest_n3_paper_aig.jsonl
 
-# Run experiments (run SAT solver on each experiment in the list)
+# Run SAT experiments from the manifest.
 aig-exact run \
-  --manifest data/benchmark_manifest_n3.jsonl \
-  --out results/benchmark_out_n3 \
+  --manifest data/benchmark_manifest_n3_paper_aig.jsonl \
+  --workers 4 \
+  --timeout 300 \
+  --out results/benchmark_out_n3_paper_aig \
   --resume
 
-# Aggregate results (aggregate results from all experiments into a single summary, combine measurements and compute summary statistics)
+# Aggregate results and compute summary statistics.
 aig-exact aggregate \
-  --runs results/benchmark_out_n3 \
-  --out results/tables3
+  --runs results/benchmark_out_n3_paper_aig \
+  --out results/tables3_paper_aig
 
-# Extract features (independent analysis, computing math properties of each Boolean function)
+# Extract mathematical features of each Boolean function.
 aig-exact features -n 3 \
   --functions data/npn3.txt \
   --stabilizer-elements \
   --out data/features3.jsonl
 
-echo "All experiments completed successfully!"
+echo "All paper-aig n=3 experiments completed successfully!"

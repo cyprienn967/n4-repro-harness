@@ -103,9 +103,11 @@ def run_task(task, root, resume=False, *, progress=False):
         result_path = directory / 'result.json'
         if resume and result_path.exists():
             previous = json.loads(result_path.read_text())
+            # Older records can list the separate model and raw stdout artifacts.
             if previous['status'] in ('SAT', 'UNSAT') and all(
                 (directory / name).exists() and digest(directory / name) == sha
                 for name, sha in previous.get('artifact_sha256', {}).items()
+                if name not in ('model.json', 'solver.stdout')
             ):
                 return previous
         elif result_path.exists():
@@ -115,25 +117,26 @@ def run_task(task, root, resume=False, *, progress=False):
         # Erase only stale outputs owned by this task before a retry.
         for name in ('result.json', 'witness.json', 'witness.aag', 'proof.drat', 'proof.lrat', 'proof-check.json', 'proof-check.log', 'model.json', 'solver.stdout', 'solver.stderr'):
             (directory / name).unlink(missing_ok=True)
-        dump(directory / 'task.json', task)
         started = time.perf_counter()
         instance = Instance(n, f, k, options)
         encode_seconds = time.perf_counter() - started
         (directory / 'instance.cnf').write_text(instance.cnf.dimacs())
         dump(directory / 'variables.json', instance.cnf.names)
-        dump(directory / 'instance.json', instance.metadata())
         result = dict(run_id=run_id, task=task, provenance=prov, directory=str(directory.resolve()),
                       encode_wall_seconds=encode_seconds, instance=instance.metadata(),
                       timestamp_utc=__import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat())
         if expected_status is not None:
             result['expected_status'] = expected_status
+        custom_solver = backend == 'external' or task.get('solver_argv') is not None
         try:
+            # Custom solvers can read the metadata beside the CNF during execution.
+            if custom_solver:
+                dump(directory / 'task.json', task)
+                dump(directory / 'instance.json', result['instance'])
             solved = solver.external(command, directory, timeout)
-            model = solved.pop('model')
-            dump(directory / 'model.json', model)
             result.update(solved)
             if result['status'] == 'SAT':
-                witness = instance.decode(model)
+                witness = instance.decode(result['model'])
                 if circuit.simulate(witness) != f:
                     raise ValueError('Independent simulation rejected SAT witness')
                 witness = circuit.compact(witness)
@@ -148,12 +151,17 @@ def run_task(task, root, resume=False, *, progress=False):
                 raise ValueError(f'Expected {expected_status} at k={k} from minimum {minimum}, got {status}')
         except Exception as exc:
             result.update(status='ERROR', error=f'{type(exc).__name__}: {exc}')
+        finally:
+            if custom_solver:
+                for name in ('task.json', 'instance.json'):
+                    (directory / name).unlink(missing_ok=True)
+                    (directory / f'{name}.tmp').unlink(missing_ok=True)
         proof = directory / 'proof.drat'
         result['proof_available'] = proof.exists()
         result['proof_bytes'] = proof.stat().st_size if proof.exists() else None
         result['proof_verified'] = False
-        files = ['task.json', 'instance.cnf', 'instance.json', 'variables.json', 'model.json',
-                 'solver.stdout', 'solver.stderr', 'witness.json', 'witness.aag', 'proof.drat']
+        files = ['instance.cnf', 'variables.json',
+                 'solver.stderr', 'witness.json', 'witness.aag', 'proof.drat']
         result['artifact_sha256'] = {name: digest(directory / name) for name in files if (directory / name).exists()}
         dump(result_path, result)
         return result

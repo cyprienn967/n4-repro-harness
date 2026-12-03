@@ -22,7 +22,9 @@ class BenchmarkTests(unittest.TestCase):
             saved = json.loads((path / 'result.json').read_text())
             self.assertEqual(saved['status'], 'ERROR')
             self.assertEqual(saved['solver_status'], 'UNSAT')
-            self.assertEqual((path / 'solver.stdout').read_text(), 's UNSATISFIABLE\n')
+            self.assertEqual(saved['model'], [])
+            self.assertFalse((path / 'solver.stdout').exists())
+            self.assertNotIn('solver.stdout', saved['artifact_sha256'])
 
     def test_plot_keeps_budgets_paired_and_excludes_incomplete_results(self):
         def run(label, f, k, status, seconds):
