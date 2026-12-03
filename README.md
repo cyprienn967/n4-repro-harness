@@ -179,6 +179,23 @@ The terminal logs each new SAT instance as it starts, including the function
 and gate count. Every 30 seconds without a completion, it lists active checks
 and the number waiting.
 
+Use `--minima-only` when you only need exact minimum gate counts. Pass a CSV
+filename to `--out`. The only saved results are `hex,k` rows in completion order,
+with no header. Each gate check uses temporary files. An incomplete function
+has no row in the CSV, and the command still exits with a nonzero status if
+any function remains incomplete.
+
+```bash
+aig-exact reproduce -n 5 --functions data/n5.txt --allow-subset \
+  --model paper-aig --encoding ssv --workers 16 \
+  --minima-only --out results/n5-ssv.csv --resume
+```
+
+In this mode, `--resume` skips functions already in the CSV and starts
+unfinished functions at zero gates. Use the same model and encoding settings
+when resuming, since the CSV stores only hex and gate count. Omit
+`--minima-only` and pass a directory to `--out` to generate detailed results.
+
 `reproduce` defaults to `--timeout 300`, giving each SAT instance five minutes for the
 solver process, after CNF generation. If an instance times out, the worker
 moves on to another function. The timed-out truth tables and gate counts

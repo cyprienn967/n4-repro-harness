@@ -73,7 +73,7 @@ def half_members(functions, half):
     return set(sorted(set(functions))[half - 1::2])
 
 
-def minimum_rows(values, search, workers, max_gates):
+def minimum_rows(values, search, workers, max_gates, *, keep_runs=True):
     """Queue one budget per function, returning completed functions immediately."""
     if not values:
         return
@@ -81,7 +81,7 @@ def minimum_rows(values, search, workers, max_gates):
     pool = ProcessPoolExecutor(max_workers=min(workers, len(values)),
                                mp_context=get_context('spawn'))
     queued = deque((index, 0) for index in range(len(values)))
-    runs = [[] for _ in values]
+    runs = [[] for _ in values] if keep_runs else None
     pending = {}
     try:
         while queued or pending:
@@ -95,15 +95,82 @@ def minimum_rows(values, search, workers, max_gates):
             for future in done:
                 index, k = pending.pop(future)
                 row = future.result()
-                runs[index].extend(row['runs'])
+                if runs is not None:
+                    runs[index].extend(row['runs'])
                 if row['status'] == 'CONTINUE' and k < max_gates:
                     queued.append((index, k + 1))
                     continue
                 if row['status'] == 'CONTINUE':
                     row['status'] = 'ABOVE_LIMIT'
-                yield index, dict(row, runs=runs[index])
+                yield index, dict(row, runs=runs[index]) if runs is not None else row
     finally:
         pool.shutdown(cancel_futures=True)
+
+
+def temporary_minimum_step(**kwargs):
+    with TemporaryDirectory(prefix='aig-exact-minima-') as temporary:
+        return minimum_step(root=temporary, **kwargs)
+
+
+def read_minimum_csv(stream, n):
+    minima = {}
+    complete_bytes = 0
+    stream.seek(0)
+    for line_number, line in enumerate(stream, start=1):
+        if not line.endswith(b'\n'):
+            # An interrupted append can leave an incomplete final row.
+            stream.truncate(complete_bytes)
+            break
+        try:
+            hex_value, gate_count = line.decode('ascii').strip().split(',')
+            f, k = int(hex_value, 16), int(gate_count)
+            boolean.validate(n, f)
+            if hex_value != boolean.hex_tt(n, f) or k < 0 or f in minima:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f'Invalid or duplicate minimum at CSV line {line_number}') from None
+        minima[f] = k
+        complete_bytes += len(line)
+    return minima
+
+
+def reproduce_minima_only(args, values, coverage):
+    from fcntl import flock, LOCK_EX, LOCK_NB
+
+    solver.prepare(args.backend, args.solver_argv)
+    search = partial(temporary_minimum_step, n=args.n, options=options(args),
+                     backend=args.backend, solver_argv=args.solver_argv, timeout=args.timeout)
+    values = list(dict.fromkeys(values))
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        stream = args.out.open('a+b' if args.resume else 'xb')
+    except FileExistsError:
+        raise FileExistsError(f'{args.out} exists; use --resume or a new output file') from None
+    with stream:
+        try:
+            flock(stream.fileno(), LOCK_EX | LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError(f'Another reproduction is writing {args.out}') from None
+        minima = read_minimum_csv(stream, args.n) if args.resume else {}
+        remaining = [f for f in values if f not in minima]
+        with closing(minimum_rows(remaining, search, args.workers, args.max_gates, keep_runs=False)) as completed:
+            for index, row in completed:
+                if row['status'] == 'EXACT':
+                    minima[remaining[index]] = row['minimum']
+                    stream.write(f'{row["hex"]},{row["minimum"]}\n'.encode('ascii'))
+                    stream.flush()
+                else:
+                    step = row['runs'][-1]
+                    status = step['status'] if row['status'] == 'INCOMPLETE' else row['status']
+                    print(f'{row["hex"]}: {status} at k={step["k"]}', flush=True)
+                    if 'error' in row:
+                        print(row['error'], flush=True)
+    exact = [minima[f] for f in values if f in minima and minima[f] <= args.max_gates]
+    print(f'Exact minima for {len(exact)} of {len(values)} functions in {args.out}', flush=True)
+    if not values or len(exact) != len(values):
+        raise RuntimeError(f'Reproduction incomplete; see {args.out}')
+    if args.expect_max is not None and (not coverage or max(exact) != args.expect_max):
+        raise RuntimeError(f'Expected maximum not established; see {args.out}')
 
 
 def run_rows(tasks, out, resume, workers):
@@ -218,7 +285,9 @@ def main():
                      help='Number of parallel truth-table searches (default: 1)')
     rep.add_argument('--allow-subset', action='store_true')
     rep.add_argument('--half', type=int, choices=(1, 2), help='Search one half of the supplied functions')
-    rep.add_argument('--out', type=Path, required=True)
+    rep.add_argument('--out', type=Path, required=True, help='Output directory, or CSV path with --minima-only')
+    rep.add_argument('--minima-only', action='store_true',
+                     help='Save only exact minima as hex,k rows in the output CSV')
     add_options(rep)
     add_solver(rep)
     rep.set_defaults(timeout=300)
@@ -344,6 +413,9 @@ def dispatch(a):
             print(f'Half {half}: {len(values)} functions', flush=True)
         if workers > 1 and len(set(values)) != len(values):
             raise ValueError('Parallel reproduction requires distinct truth tables')
+        if getattr(a, 'minima_only', False):
+            reproduce_minima_only(a, values, coverage)
+            return
         a.out.mkdir(parents=True, exist_ok=True)
         report = dict(n=a.n, model=a.model, full_npn_coverage=coverage, functions=[], complete=False,
                       observed_maximum=None, claim_verified=False)
