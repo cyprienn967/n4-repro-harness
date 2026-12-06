@@ -45,21 +45,21 @@ class ParallelTests(unittest.TestCase):
             first = subprocess.run(command + ['--max-gates', '0'], env=env,
                                    capture_output=True, text=True, timeout=30)
             self.assertEqual(first.returncode, 2, first.stdout + first.stderr)
-            self.assertEqual(output.read_text(), '0,0\n')
+            self.assertEqual(output.read_text(), '0,0,0\n')
 
             with output.open('a') as stream:
                 stream.write('8,')
             resumed = subprocess.run(command + ['--max-gates', '1', '--resume'], env=env,
                                      capture_output=True, text=True, timeout=30)
             self.assertEqual(resumed.returncode, 0, resumed.stdout + resumed.stderr)
-            self.assertEqual(output.read_text(), '0,0\n8,1\n')
+            self.assertEqual(output.read_text(), '0,0,0\n8,1,0\n')
             self.assertEqual(list(output.parent.iterdir()), [output])
             self.assertEqual(list(temporary.glob('aig-exact-*')), [])
 
             rerun = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(rerun.returncode, 2, rerun.stdout + rerun.stderr)
             self.assertIn('use --resume', rerun.stderr)
-            self.assertEqual(output.read_text(), '0,0\n8,1\n')
+            self.assertEqual(output.read_text(), '0,0,0\n8,1,0\n')
 
     @unittest.skipIf(CADICAL is None, 'Put CaDiCaL 3+ on PATH to run encoding checks')
     def test_slow_function_does_not_block_others_and_can_be_retried(self):

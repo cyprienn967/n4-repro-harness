@@ -109,7 +109,7 @@ def minimum_rows(values, search, workers, max_gates, *, keep_runs=True):
 
 def temporary_minimum_step(**kwargs):
     with TemporaryDirectory(prefix='aig-exact-minima-') as temporary:
-        return minimum_step(root=temporary, **kwargs)
+        return minimum_step(root=temporary, include_conflicts=True, **kwargs)
 
 
 def read_minimum_csv(stream, n):
@@ -122,10 +122,12 @@ def read_minimum_csv(stream, n):
             stream.truncate(complete_bytes)
             break
         try:
-            hex_value, gate_count = line.decode('ascii').strip().split(',')
+            hex_value, gate_count, *counts = line.decode('ascii').strip().split(',')
             f, k = int(hex_value, 16), int(gate_count)
             boolean.validate(n, f)
             if hex_value != boolean.hex_tt(n, f) or k < 0 or f in minima:
+                raise ValueError
+            if len(counts) > 1 or (counts and counts[0] and int(counts[0]) < 0):
                 raise ValueError
         except ValueError:
             raise ValueError(f'Invalid or duplicate minimum at CSV line {line_number}') from None
@@ -157,7 +159,8 @@ def reproduce_minima_only(args, values, coverage):
             for index, row in completed:
                 if row['status'] == 'EXACT':
                     minima[remaining[index]] = row['minimum']
-                    stream.write(f'{row["hex"]},{row["minimum"]}\n'.encode('ascii'))
+                    conflicts = '' if row['conflicts'] is None else row['conflicts']
+                    stream.write(f'{row["hex"]},{row["minimum"]},{conflicts}\n'.encode('ascii'))
                     stream.flush()
                 else:
                     step = row['runs'][-1]
@@ -287,7 +290,7 @@ def main():
     rep.add_argument('--half', type=int, choices=(1, 2), help='Search one half of the supplied functions')
     rep.add_argument('--out', type=Path, required=True, help='Output directory, or CSV path with --minima-only')
     rep.add_argument('--minima-only', action='store_true',
-                     help='Save only exact minima as hex,k rows in the output CSV')
+                     help='Save exact minima as hex,k,conflicts rows in the output CSV')
     add_options(rep)
     add_solver(rep)
     rep.set_defaults(timeout=300)

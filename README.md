@@ -179,9 +179,10 @@ The terminal logs each new SAT instance as it starts, including the function
 and gate count. Every 30 seconds without a completion, it lists active checks
 and the number waiting.
 
-Use `--minima-only` when you only need exact minimum gate counts. Pass a CSV
-filename to `--out`. The only saved results are `hex,k` rows in completion order,
-with no header. Each gate check uses temporary files. An incomplete function
+Use `--minima-only` to save a CSV with `hex,k,conflicts` rows in completion order
+and no header. Pass the CSV filename to `--out`. The conflict count comes from
+the SAT check at the minimum gate count. The field is empty if the solver
+does not report conflicts. Each gate check uses temporary files. An incomplete function
 has no row in the CSV, and the command still exits with a nonzero status if
 any function remains incomplete.
 
@@ -191,9 +192,9 @@ aig-exact reproduce -n 5 --functions data/n5.txt --allow-subset \
   --minima-only --out results/n5-ssv.csv --resume
 ```
 
-In this mode, `--resume` skips functions already in the CSV and starts
-unfinished functions at zero gates. Use the same model and encoding settings
-when resuming, since the CSV stores only hex and gate count. Omit
+In this mode, `--resume` skips functions already in the CSV, including older
+two-column rows, and starts unfinished functions at zero gates. Use the same
+model and encoding settings when resuming. Omit
 `--minima-only` and pass a directory to `--out` to generate detailed results.
 
 `reproduce` defaults to `--timeout 300`, giving each SAT instance five minutes for the

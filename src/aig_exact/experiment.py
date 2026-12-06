@@ -180,7 +180,7 @@ def run_task(task, root, resume=False, *, progress=False):
 
 
 def minimum_step(n, f, k, root, options, backend='cadical',
-                 solver_argv=None, timeout=None, resume=False, *, progress=False):
+                 solver_argv=None, timeout=None, resume=False, *, progress=False, include_conflicts=False):
     """Solve one gate count and return a minimum-search step."""
     task = dict(n=n, hex=hex_tt(n, f), k=k, options=asdict(options), backend=backend)
     if solver_argv is not None:
@@ -196,9 +196,12 @@ def minimum_step(n, f, k, root, options, backend='cadical',
     status = {'SAT': 'EXACT', 'UNSAT': 'CONTINUE'}.get(record['status'], 'INCOMPLETE')
     if record['status'] == 'SAT' and record['circuit']['reachable_gates'] != k:
         raise ValueError('Smaller witness contradicts previous UNSAT sizes')
-    return dict(n=n, model=options.model, hex=hex_tt(n, f), status=status,
-                minimum=k if status == 'EXACT' else None,
-                runs=[dict(k=k, status=record['status'], run_id=record['run_id'])])
+    row = dict(n=n, model=options.model, hex=hex_tt(n, f), status=status,
+               minimum=k if status == 'EXACT' else None,
+               runs=[dict(k=k, status=record['status'], run_id=record['run_id'])])
+    if include_conflicts and status == 'EXACT':
+        row['conflicts'] = record.get('conflicts')
+    return row
 
 
 def minimum(n, f, max_k, root, options, backend='cadical',
