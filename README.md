@@ -648,3 +648,13 @@ and pushes the source. It does not run tests, solvers or campaigns. It requires
 GitHub CLI and a configured git author identity. If you already have an origin
 remote, the script stops so you can inspect it and push manually. Research data,
 large proofs and local virtual environments are ignored by git by default.
+
+### Additional paper-AIG encodings
+
+| CLI encoding | Circuit encoding | n=4 comparison with DITT and MSV |
+| --- | --- | --- |
+| `hybrid-unsat` | SSV for the first gate, DITT thereafter, with cofactor bounds | `bash run_n4_hybrid_unsat.sh` |
+| `output-directed` | DITT prefix with a joint encoding of the last two gates | `bash run_n4_output_directed.sh` |
+| `bde` | Backward 0/1 demands shared by all consumers of each gate | `bash run_n4_bde.sh` |
+
+The output-directed and BDE scripts use the bundled 218 known minima and apply the same cofactor bounds to DITT and MSV. Each compares the minimum (SAT) and one gate below it (UNSAT when the minimum is positive). The hybrid script defaults to UNSAT and accepts `--include-sat`. It uses existing half-run minima when available and otherwise uses the bundled cohort. All three scripts accept `--workers` and `--timeout` and write a per-query CSV and a JSON summary under `results/`.

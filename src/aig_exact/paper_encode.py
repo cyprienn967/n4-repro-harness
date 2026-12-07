@@ -11,16 +11,23 @@ from .cnf import CNF
 
 
 class PaperInstance:
+    tail_gates = 0
+
     def __init__(self, n, f, k, options):
         validate(n, f)
         if k < 0:
             raise ValueError('k must be nonnegative')
         self.n, self.f, self.k, self.options = n, f, k, options
+        prefix = range(n + 1, n + k - self.tail_gates + 1)
+        base_encoding = 'ditt' if options.encoding in ('output-directed', 'hybrid-unsat') else options.encoding
+        self.gate_encodings = dict.fromkeys(prefix, base_encoding)
+        if options.encoding == 'hybrid-unsat' and k:
+            self.gate_encodings[n + 1] = 'ssv'
         self.cnf = c = CNF()
         self.output_phase = f & 1
         self.target = f ^ (((1 << (1 << n)) - 1) if self.output_phase else 0)
         self.values = {i: {t: c.var(f'x:{i}:{t}') for t in range(1, 1 << n)}
-                       for i in range(n + 1, n + k + 1)}
+                       for i in self.gate_encodings}
         self.operators = {i: {(p, q): c.var(f'f:{i}:{p}{q}')
                               for p, q in ((0, 1), (1, 0), (1, 1))}
                           for i in self.values}
@@ -33,14 +40,15 @@ class PaperInstance:
         self.uses = {i: [] for i in range(n + k + 1)}
         for i in self.values:
             pairs = list(combinations(range(1, i), 2))
-            if options.encoding == 'ssv':
+            encoding = self.gate_encodings[i]
+            if encoding == 'ssv':
                 selectors = {pair: c.var(f's:{i}:{pair[0]}:{pair[1]}') for pair in pairs}
                 c.add(*selectors.values())
                 self.pairs[i] = {pair: (sel,) for pair, sel in selectors.items()}
                 for (j, h), sel in selectors.items():
                     self.uses[j].append((i, sel))
                     self.uses[h].append((i, sel))
-            elif options.encoding == 'msv':
+            elif encoding == 'msv':
                 selectors = {j: c.var(f's:{i}:{j}') for j in range(1, i)}
                 self.members[i] = selectors
                 c.exactly_two(list(selectors.values()))
@@ -69,20 +77,26 @@ class PaperInstance:
                             c.equal(value, self.value(j, t), (sel,))
                 for t in self.values[i]:
                     self.operator_relation(i, t, inputs[0][t], inputs[1][t], ())
-            if options.encoding != 'ditt':
+            if encoding in ('ssv', 'msv'):
                 for (j, h), guards in self.pairs[i].items():
                     for t in self.values[i]:
                         self.operator_relation(i, t, self.value(j, t), self.value(h, t), guards)
 
-        # Trivial zero-step targets are handled explicitly before gate synthesis.
-        sources = range(0, n + 1) if k == 0 else self.values
+        self.build_output()
+        self.symmetry_clauses()
+        if options.cofactor_caps or options.encoding == 'hybrid-unsat':
+            from .cofactor_hybrid import add_cofactor_caps
+            add_cofactor_caps(self)
+
+    def build_output(self):
+        c = self.cnf
+        sources = range(0, self.n + 1) if self.k == 0 else self.values
         self.output = {i: c.var(f'g:1:{i}') for i in sources}
         c.add(*self.output.values())
         for i, sel in self.output.items():
-            for t in range(1, 1 << n):
+            for t in range(1, 1 << self.n):
                 value = self.value(i, t)
                 c.add(-sel, value if (self.target >> t) & 1 else -value)
-        self.symmetry_clauses()
 
     def value(self, source, t):
         if source == 0:
@@ -103,15 +117,17 @@ class PaperInstance:
     def symmetry_clauses(self):
         c, enabled = self.cnf, self.options.symmetries
         # N (no trivial operators) already holds for the restricted gate basis.
-        for i in self.operators:
+        for i in self.pairs:
             if 'A' in enabled:
                 c.add(self.output[i], *(sel for _, sel in self.uses[i]))
             if 'R' in enabled:
                 for (j, h), guards in self.pairs[i].items():
                     for later in range(i + 1, self.n + self.k + 1):
                         for reused in (j, h):
-                            other = self.pairs[later][reused, i]
-                            c.add(*(-v for v in guards + other))
+                            later_pairs = self.pairs[later]
+                            other = later_pairs.get((reused, i))
+                            if other is not None:
+                                c.add(*(-v for v in guards + other))
             if i == self.n + self.k:
                 continue
             if 'C' in enabled:
@@ -168,13 +184,15 @@ class PaperInstance:
                     normalized_target=self.target, output_phase=self.output_phase,
                     query='minimal-search' if self.options.symmetries else 'paper-chain',
                     selection_semantics='exactly-two' if self.options.encoding == 'msv' else 'at-least-one',
+                    **({'cofactor_refutation': self.cofactor_refutation}
+                       if hasattr(self, 'cofactor_refutation') else {}),
                     **self.cnf.stats())
 
-    def decode(self, model):
-        positive = {v for v in model if v > 0}
+    def decode_gates(self, positive, steps):
         gates = []
         literals = {i: 2 * i for i in range(self.n + 1)}
-        for i, pairs in self.pairs.items():
+        for i in steps:
+            pairs = self.pairs[i]
             selected = next((pair for pair, guards in pairs.items()
                              if all(v in positive for v in guards)), None)
             if selected is None:
@@ -189,6 +207,11 @@ class PaperInstance:
             }[op]
             gates.append([a ^ invert_a, b ^ invert_b])
             literals[i] = 2 * i + invert_out
+        return gates, literals
+
+    def decode(self, model):
+        positive = {v for v in model if v > 0}
+        gates, literals = self.decode_gates(positive, self.pairs)
         output = next((i for i, var in self.output.items() if var in positive), None)
         if output is None:
             raise ValueError('Missing output selection')

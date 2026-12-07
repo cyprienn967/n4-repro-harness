@@ -26,6 +26,9 @@ def binary_info(path, stamp, check_version):
         if match is None or int(match[1]) < 3:
             raise ValueError(f'CaDiCaL 3 or newer is required, found {version!r} at {path}')
         info['cadical_version'] = version
+        # Older releases can lack this switch. Probe once per binary fingerprint.
+        help_text = subprocess.check_output([path, '--help'], text=True, timeout=5)
+        info['supports_modelalllits'] = '--modelalllits=' in help_text
     return info
 
 
@@ -33,7 +36,8 @@ def prepare(backend, argv=None):
     """Resolve the executable that will be run and fingerprint it for resume."""
     if backend not in ('cadical', 'external'):
         raise ValueError('Use backend cadical or external. Regenerate any PySAT manifests.')
-    if argv is None and backend == 'cadical':
+    default_cadical = argv is None and backend == 'cadical'
+    if default_cadical:
         argv = list(CADICAL_ARGV)
     if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
         raise ValueError('Solver argv must be a nonempty JSON array of strings')
@@ -47,6 +51,9 @@ def prepare(backend, argv=None):
     stat = path.stat()
     stamp = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
     info = binary_info(str(path), stamp, backend == 'cadical')
+    if default_cadical and info['supports_modelalllits']:
+        # Circuit extraction needs original DIMACS selectors after preprocessing.
+        argv.insert(1, '--modelalllits=1')
     return [str(path), *argv[1:]], info
 
 

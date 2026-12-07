@@ -154,6 +154,7 @@ def run_task(task, root, resume=False, *, progress=False):
                     (working / variables.name).symlink_to(variables.resolve())
                 solved = solver.external(command, directory, timeout, cnf_path=cnf)
             result.update(solved)
+            result['solver_status'] = solved['status']
             if result['status'] == 'SAT':
                 witness = instance.decode(result['model'])
                 if circuit.simulate(witness) != f:
@@ -164,7 +165,6 @@ def run_task(task, root, resume=False, *, progress=False):
                 result['circuit'] = circuit.analyze(witness)
             status = result['status']
             if expected_status and status in ('SAT', 'UNSAT') and status != expected_status:
-                result['solver_status'] = status
                 raise ValueError(f'Expected {expected_status} at k={k} from minimum {minimum}, got {status}')
         except Exception as exc:
             result.update(status='ERROR', error=f'{type(exc).__name__}: {exc}')
@@ -173,6 +173,7 @@ def run_task(task, root, resume=False, *, progress=False):
         result['proof_verified'] = False
         files = ['variables.json', 'solver.stderr', 'witness.json', 'proof.drat']
         result['artifact_sha256'] = {name: digest(directory / name) for name in files if (directory / name).exists()}
+        result['task_wall_seconds'] = time.perf_counter() - started
         dump(result_path, result)
         return result
     finally:

@@ -37,7 +37,8 @@ def add_options(p):
     p.add_argument('--model', choices=['aig', 'paper-aig'], default='aig',
                    help='both count AND/OR gates with free NOT; paper-aig uses paper selectors')
     p.add_argument('--symmetries', default='', help='Paper Section III-D letters, e.g. NARCOS or NARCS')
-    p.add_argument('--encoding', choices=['ssv', 'msv', 'ditt'], default='ssv')
+    p.add_argument('--encoding', choices=['ssv', 'msv', 'ditt', 'hybrid-unsat', 'output-directed', 'bde'], default='ssv')
+    p.add_argument('--cofactor-caps', action='store_true', help='Apply input-use bounds from target cofactors')
     p.add_argument('--cardinality', choices=['sequential', 'pairwise'], default='sequential')
     p.add_argument('--fanin-order', action=argparse.BooleanOptionalAction, default=True)
     for flag in ('no-trivial', 'no-duplicates', 'all-used', 'target-symmetry'):

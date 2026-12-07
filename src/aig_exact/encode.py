@@ -21,12 +21,23 @@ class Options:
     target_symmetry: bool = False
     model: str = 'aig'
     symmetries: str = ''
+    cofactor_caps: bool = False
 
     def __post_init__(self):
         if self.model not in ('aig', 'paper-aig'):
             raise ValueError('model must be aig or paper-aig')
-        if self.encoding not in ('ssv', 'msv', 'ditt'):
+        if self.encoding not in ('ssv', 'msv', 'ditt', 'hybrid-unsat', 'output-directed', 'bde'):
             raise ValueError('Unknown encoding')
+        if self.encoding == 'bde' and self.model != 'paper-aig':
+            raise ValueError('BDE requires --model paper-aig')
+        if (self.cofactor_caps or self.encoding == 'output-directed') and self.model != 'paper-aig':
+            raise ValueError('Output-directed synthesis and cofactor caps require --model paper-aig')
+        if self.encoding == 'output-directed' and 'A' not in self.symmetries:
+            raise ValueError('Output-directed synthesis requires connected steps (include A in --symmetries)')
+        if self.encoding == 'output-directed' and 'O' in self.symmetries:
+            raise ValueError('Output-directed synthesis supports NARCS symmetry letters')
+        if self.encoding == 'hybrid-unsat' and self.model != 'paper-aig':
+            raise ValueError('hybrid-unsat requires --model paper-aig')
         if self.cardinality not in ('sequential', 'pairwise'):
             raise ValueError('Unknown cardinality encoding')
         if set(self.symmetries) - set('NARCOS'):
@@ -179,6 +190,12 @@ class AIGInstance:
 def Instance(n, f, k, options=Options()):
     """Build the explicitly selected circuit model, preserving legacy AIG callers."""
     if options.model == 'paper-aig':
+        if options.encoding == 'bde':
+            from .bde import BDEInstance
+            return BDEInstance(n, f, k, options)
+        if options.encoding == 'output-directed' and k >= 2:
+            from .output_directed import OutputDirectedInstance
+            return OutputDirectedInstance(n, f, k, options)
         from .paper_encode import PaperInstance
         return PaperInstance(n, f, k, options)
     return AIGInstance(n, f, k, options)
