@@ -127,6 +127,16 @@ class OutputDirectedInstance(PaperInstance):
         self.mixed = c.var('tail:inner-is-or')
         self.phase = c.var('tail:output-inverted')
         self.signs = [c.var(f'tail:complement:{name}') for name in 'ABC']
+        if 'O' in self.options.symmetries and self.k > self.tail_gates:
+            # Express the inner gate as a signed AND and normalize its value at
+            # zero. Its three operator bits are the left sign, the right sign,
+            # and whether those signs agree, respectively.
+            left_sign, right_sign = self.signs[1:]
+            self.operators[inner] = {
+                (0, 1): xor_bit(c, left_sign, self.mixed, f'f:{inner}:01'),
+                (1, 0): xor_bit(c, right_sign, self.mixed, f'f:{inner}:10'),
+                (1, 1): -xor_bit(c, left_sign, right_sign, f'f:{inner}:11:inverted'),
+            }
         rows = range(1, 1 << self.n)
         tables = {s: tuple(self.value(s, t) for t in rows) for s in sources}
         self.raw_pins = []
@@ -148,6 +158,11 @@ class OutputDirectedInstance(PaperInstance):
             c.add(one, self.mixed, -pin_a, -pin_b, -pin_c)
             c.add(one, -self.mixed, -pin_a, -pin_b)
             c.add(one, -self.mixed, -pin_a, -pin_c)
+
+    def order_operators(self, i):
+        # The last gate uses the inner gate, so their fan-in pairs cannot tie.
+        if i < self.n + self.k - 1:
+            super().order_operators(i)
 
     def add_support_cuts(self):
         c = self.cnf

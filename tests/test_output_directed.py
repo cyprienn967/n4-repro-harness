@@ -65,8 +65,10 @@ class OutputDirectedEncoding(unittest.TestCase):
         self.assertEqual(circuit.simulate(inst.decode(model)), f)
 
     def test_known_boundaries_and_complements(self):
-        for encoding in ('output-directed', 'ditt', 'msv'):
-            opt = Options(model='paper-aig', encoding=encoding, symmetries='NARCS', cofactor_caps=True)
+        variants = (('output-directed', 'NARCS'), ('output-directed', 'NARCOS'),
+                    ('ditt', 'NARCS'), ('msv', 'NARCS'))
+        for encoding, flags in variants:
+            opt = Options(model='paper-aig', encoding=encoding, symmetries=flags, cofactor_caps=True)
             for rep, minimum in MINIMA.items():
                 for f in (rep, mask(3) ^ rep):
                     for k in (minimum, minimum - 1):
@@ -74,6 +76,28 @@ class OutputDirectedEncoding(unittest.TestCase):
                             continue
                         inst = Instance(3, f, k, opt)
                         sat, model = solve(inst.cnf)
-                        self.assertEqual(sat, k == minimum, (encoding, f, k))
+                        self.assertEqual(sat, k == minimum, (encoding, flags, f, k))
                         if sat:
                             self.assertEqual(circuit.simulate(inst.decode(model)), f)
+
+    def test_operator_order_between_prefix_and_inner_tail(self):
+        a, b = inputs(2)
+        f = a ^ b
+        for flags, prefix_is_or, expected in (('NARCS', True, True),
+                                              ('NARCOS', True, False),
+                                              ('NARCOS', False, True)):
+            opt = Options(model='paper-aig', encoding='output-directed', symmetries=flags)
+            inst = Instance(2, f, 3, opt)
+            pin_a, pin_b, pin_c = inst.pins
+            sign_a, sign_b, sign_c = inst.signs
+            fixed = [*inst.pairs[3][1, 2], pin_a[3], pin_b[1], pin_c[2],
+                     inst.mixed, -inst.phase]
+            fixed.extend(var if prefix_is_or or pair == (1, 1) else -var
+                         for pair, var in inst.operators[3].items())
+            # XOR can put OR in either gate and negate the AND result.
+            fixed.extend((-sign_a, sign_b, sign_c) if prefix_is_or
+                         else (sign_a, -sign_b, -sign_c))
+            sat, model = solve(inst.cnf, fixed)
+            self.assertEqual(sat, expected, (flags, prefix_is_or))
+            if sat:
+                self.assertEqual(circuit.simulate(inst.decode(model)), f)
