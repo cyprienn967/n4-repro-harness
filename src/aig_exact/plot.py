@@ -10,6 +10,14 @@ from .analysis import load_results, wall_seconds
 
 
 METRICS = ('conflicts', 'runtime')
+ENCODING_NAMES = {
+    'ssv': 'SSV',
+    'msv': 'MSV',
+    'ditt': 'DITT',
+    'hybrid-unsat': 'Hybrid',
+    'output-directed': 'Output-Directed',
+    'bde': 'BDE',
+}
 
 
 def load_plot_rows(paths):
@@ -116,19 +124,17 @@ def paired_times(rows, x_label, y_label):
 
 
 def display_label(label):
-    names = {'ditt': 'DITT', 'bde': 'BDE', 'output-directed': 'Output-Directed'}
-    for encoding, name in names.items():
+    for encoding, name in ENCODING_NAMES.items():
         if label in (encoding, f'paper-aig-{encoding}-NARCS:cadical'):
             return name
     return label
 
 
-def draw_conflicts(fig, points, x_label, y_label, output):
+def draw_conflicts(fig, points, x_name, y_name, output):
     from matplotlib.colors import BoundaryNorm
     from matplotlib.lines import Line2D
     from matplotlib import colormaps
 
-    x_name, y_name = map(display_label, (x_label, y_label))
     ax = fig.add_axes([0.137, 0.128, 0.746, 0.82])
     counts = [v + 1 for group in points.values() for x, y, k in group for v in (x, y)]
     lo = 0.7
@@ -177,10 +183,14 @@ def draw_scatter(points, x_label, y_label, output, metric):
     except ImportError as exc:
         raise ImportError("Install plotting support with python -m pip install -e '.[plot]'") from exc
 
+    x_name, y_name = map(display_label, (x_label, y_label))
+    if x_name == y_name:
+        x_name, y_name = x_label, y_label
+
     if metric == 'conflicts':
         fig = Figure(figsize=(8.8, 8))
         FigureCanvasAgg(fig)
-        draw_conflicts(fig, points, x_label, y_label, output)
+        draw_conflicts(fig, points, x_name, y_name, output)
         return
 
     values = [value for group in points.values() for point in group for value in point]
@@ -198,7 +208,7 @@ def draw_scatter(points, x_label, y_label, output, metric):
     ax.set_xscale(scale, **scale_options)
     ax.set_yscale(scale, **scale_options)
     ax.set(xlim=(lo, hi), ylim=(lo, hi),
-           xlabel=f'{x_label}\n{axis_label}', ylabel=f'{y_label}\n{axis_label}')
+           xlabel=f'{x_name}\n{axis_label}', ylabel=f'{y_name}\n{axis_label}')
     ax.set_aspect('equal', adjustable='box')
     ax.set_axisbelow(True)
     ax.grid(alpha=0.22)
@@ -247,18 +257,25 @@ def scatter_all(rows, output, metric='conflicts'):
     if len(labels) < 2:
         raise ValueError('Need benchmark results for at least two configurations')
     output = Path(output)
+    names = {label: display_label(label) for label in labels}
+    distinct_names = set(names.values())
+    short_filenames = (metric == 'conflicts' and len(distinct_names) == len(labels)
+                       and distinct_names.issubset(ENCODING_NAMES.values()))
     slugs = {label: re.sub(r'[^A-Za-z0-9_-]+', '-', label).strip('-_')[:60] or 'config'
              for label in labels}
     total = math.comb(len(labels), 2)
     print(f'Comparing {len(labels)} configurations across {total:,} pairs using {metric}', flush=True)
     written = 0
     for number, (x_label, y_label) in enumerate(combinations(labels, 2), 1):
-        if metric == 'conflicts' and display_label(y_label) == 'DITT':
+        if metric == 'conflicts' and names[y_label] == 'DITT':
             x_label, y_label = y_label, x_label
         points, _, _ = pair_samples(samples[x_label], samples[y_label],
                                     with_budget=metric == 'conflicts')
         if any(points.values()):
-            filename = f'{metric}-{number:05d}-{slugs[x_label]}-vs-{slugs[y_label]}.png'
+            if short_filenames:
+                filename = f'{names[y_label]}-vs-{names[x_label]}.png'
+            else:
+                filename = f'{metric}-{number:05d}-{slugs[x_label]}-vs-{slugs[y_label]}.png'
             draw_scatter(points, x_label, y_label, output / filename, metric)
             written += 1
         if number % 100 == 0 and number < total:
