@@ -325,7 +325,8 @@ def main():
     aggregate.add_argument('--out', type=Path, required=True)
     aggregate.add_argument('--parquet', action='store_true')
     plot = sub.add_parser('plot', help='Plot conflicts or runtime for matched benchmark configurations')
-    plot.add_argument('--runs', type=Path, nargs='+', required=True)
+    plot.add_argument('--runs', type=Path, nargs='+', required=True,
+                      help='Benchmark directories or comparison.csv exports')
     plot_mode = plot.add_mutually_exclusive_group(required=True)
     plot_mode.add_argument('--x', help='Manifest configuration label for the x-axis')
     plot_mode.add_argument('--all', action='store_true', help='Plot every pair of configuration labels')
@@ -536,8 +537,8 @@ def dispatch(a):
             frame.to_parquet(a.out / 'runs.parquet', index=False)
         print(f'Aggregated {len(rows)} runs')
     elif cmd == 'plot':
-        from .plot import scatter, scatter_all
-        rows = analysis.load_results(*a.runs)
+        from .plot import load_plot_rows, scatter, scatter_all
+        rows = load_plot_rows(a.runs)
         if a.all:
             if a.y is not None:
                 raise ValueError('--all selects the labels automatically. Remove --y.')
