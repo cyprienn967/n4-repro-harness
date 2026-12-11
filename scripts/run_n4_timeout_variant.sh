@@ -18,7 +18,8 @@ import sys
 
 encoding, flags, workers, timeout = sys.argv[1:]
 functions = ('1669', '166b', '1683', '1681')
-output = Path('results') / f'n4-and-or-retry-{encoding}-{flags.lower()}'
+output = Path('results') / f'n4-and-or-retry-{encoding}-{flags.lower() or "none"}'
+configuration = f'{encoding} + {flags}' if flags else f'{encoding} (no symmetry flags)'
 output.mkdir(parents=True, exist_ok=True)
 
 with (output / '.retry.lock').open('a') as lock:
@@ -33,7 +34,7 @@ with (output / '.retry.lock').open('a') as lock:
         'functions': [{'hex': function} for function in functions],
     }, indent=2) + '\n')
 
-    print(f'Retrying {", ".join(functions)} with {encoding} + {flags} '
+    print(f'Retrying {", ".join(functions)} with {configuration} '
           f'({timeout} seconds per check)', flush=True)
     result = subprocess.run([
         'aig-exact', 'reproduce', '-n', '4', '--functions', str(inputs),

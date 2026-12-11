@@ -65,10 +65,10 @@ class OutputDirectedEncoding(unittest.TestCase):
         self.assertEqual(circuit.simulate(inst.decode(model)), f)
 
     def test_known_boundaries_and_complements(self):
-        variants = (('output-directed', 'NARCS'), ('output-directed', 'NARCOS'),
+        variants = (('output-directed', ''), ('output-directed', 'NARCS'), ('output-directed', 'NARCOS'),
                     ('ditt', 'NARCS'), ('msv', 'NARCS'))
         for encoding, flags in variants:
-            opt = Options(model='paper-aig', encoding=encoding, symmetries=flags, cofactor_caps=True)
+            opt = Options(model='paper-aig', encoding=encoding, symmetries=flags, cofactor_caps=bool(flags))
             for rep, minimum in MINIMA.items():
                 for f in (rep, mask(3) ^ rep):
                     for k in (minimum, minimum - 1):
@@ -79,6 +79,20 @@ class OutputDirectedEncoding(unittest.TestCase):
                         self.assertEqual(sat, k == minimum, (encoding, flags, f, k))
                         if sat:
                             self.assertEqual(circuit.simulate(inst.decode(model)), f)
+
+    def test_unused_prefix_gate_with_empty_flags(self):
+        a, b, c = inputs(3)
+        f = a & b & c
+        for flags, expected in (('', True), ('A', False)):
+            opt = Options(model='paper-aig', encoding='output-directed', symmetries=flags)
+            inst = Instance(3, f, 3, opt)
+            # Using only primary inputs for the tail leaves the prefix gate unused.
+            fixed = [pin[source] for source, pin in enumerate(inst.pins, start=1)]
+            sat, model = solve(inst.cnf, fixed)
+            self.assertEqual(sat, expected, flags)
+            if sat:
+                self.assertEqual(circuit.simulate(inst.decode(model)), f)
+                self.assertEqual(inst.metadata()['query'], 'minimal-search')
 
     def test_operator_order_between_prefix_and_inner_tail(self):
         a, b = inputs(2)

@@ -32,8 +32,8 @@ class Options:
             raise ValueError('BDE requires --model paper-aig')
         if (self.cofactor_caps or self.encoding == 'output-directed') and self.model != 'paper-aig':
             raise ValueError('Output-directed synthesis and cofactor caps require --model paper-aig')
-        if self.encoding == 'output-directed' and 'A' not in self.symmetries:
-            raise ValueError('Output-directed synthesis requires connected steps (include A in --symmetries)')
+        if self.encoding == 'output-directed' and self.symmetries and 'A' not in self.symmetries:
+            raise ValueError('Output-directed symmetry flags must include A')
         if self.encoding == 'hybrid-unsat' and self.model != 'paper-aig':
             raise ValueError('hybrid-unsat requires --model paper-aig')
         if self.cardinality not in ('sequential', 'pairwise'):

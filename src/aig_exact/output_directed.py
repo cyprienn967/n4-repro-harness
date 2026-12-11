@@ -200,7 +200,7 @@ class OutputDirectedInstance(PaperInstance):
                 self.row_pairs += 1
 
     def metadata(self):
-        return dict(super().metadata(), tail_gates=2, support_cuts=self.support_cuts,
+        return dict(super().metadata(), query='minimal-search', tail_gates=2, support_cuts=self.support_cuts,
                     opposite_row_pairs=self.row_pairs,
                     selection_semantics='DITT prefix, exactly one source per tail pin')
 
